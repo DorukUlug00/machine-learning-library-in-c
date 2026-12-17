@@ -259,8 +259,12 @@ b32 mat_cross_entropy(matrix* out, const matrix* p, const matrix* q) {
     u64 size = (u64)out->rows * out->cols;
 
     for (u64 i=0; i<size; i++) {
-        out->data[i] = p->data[i] == 0.0f ? 0.0f : p->data[i] * -logF(p->data[i]);
+        out->data[i] = p->data[i] == 0.0f ? 
+        0.0f : p->data[i] * -logf(q->data[i]);
     }
+
+    // Maybe Addition => check when p->data[i] is positive but q->data[i] is zero which creates an infinite number
+    // Maybe Addition => currently we calculate element-wise cross-entropy, we can change that in the future
 
     return true;
 }
