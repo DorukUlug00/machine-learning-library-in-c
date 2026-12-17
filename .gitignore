@@ -1,0 +1,71 @@
+# Python virtual environments
+.venv/
+venv/
+.venv*/
+venv*/
+env/
+.env/
+ENV/
+
+# Environment variables and secrets
+.env
+.env.*
+!.env.example
+!.env.template
+
+# Python cache and temporary files
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.ipynb_checkpoints/
+*.egg-info/
+
+# C compiled files
+*.o
+*.obj
+*.exe
+*.out
+*.a
+*.so
+*.dll
+*.dylib
+*.elf
+
+# Executables
+/main
+/a.out
+
+# Build directories
+build/
+dist/
+bin/
+CMakeFiles/
+CMakeCache.txt
+
+# MNIST datasets and generated data
+*.mat
+*.idx3-ubyte
+*.idx1-ubyte
+tensorflow_datasets/
+datasets/
+
+# IDE configuration
+.vscode/
+.idea/
+
+# Operating system files
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# Logs and temporary files
+*.log
+*.tmp
+*.bak
+*.swp
+*.swo
+core
+core.*
+.cache/

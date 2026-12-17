@@ -10,7 +10,8 @@ typedef struct {
     f32* data;
 } matrix;
 
-matrix* create_matrix(mem_arena* arena, u32 rows, u32 cols);
+matrix* mat_create(mem_arena* arena, u32 rows, u32 cols);
+matrix* mat_load(mem_arena* arena, u32 rows, u32 cols, const char* filename)
 b32 mat_copy(matrix* dst, matrix* src);
 void mat_clear(matrix* mat);
 void mat_fill(matrix* mat, f32 x);
@@ -28,9 +29,16 @@ b32 mat_cross_entropy(matrix* out, const matrix* p, const matrix* q); // p = exp
 b32 mat_relu_add_grad(matrix* out, const matrix* in);
 b32 mat_softmax_add_grad(matrix* out, const matrix* softmax_out);
 b32 mat_cross_entropy_add_grad(matrix* out, const matrix* p, const matrix* q); 
+void draw_mnist_digit(f32* data);
+
 
 int main(void) {
     mem_arena* perm_arena = arena_create(GiB(1), MiB(1));
+
+    matrix* train_images = mat_load(perm_arena, 60000, 784, "train_images.mat");
+    matrix* test_images = mat_load(perm_arena, 10000, 784, "test_images.mat");
+
+    draw_mnist_digit(train_images->data);
 
     arena_destroy(perm_arena);
 
@@ -38,14 +46,49 @@ int main(void) {
 }
 
 
+void draw_mnist_digit(f32* data) {
+    for (u32 y=0; y<28; y++) {
+        for (u32 x=0; x<28; x++) {
+            f32 num = data[x + y * 28];
+            u32 col = 232 + (u32)(num * 23);
+            printf("x\1b[48;5;%um ", col);
+        }
+        printf("\n");
+    }
+    printf("\x1b[0m");
+}
 
-
-matrix* create_matrix(mem_arena* arena, u32 rows, u32 cols)  {
+matrix* mat_create(mem_arena* arena, u32 rows, u32 cols)  {
     matrix* mat = PUSH_STRUCT(arena, matrix);
 
     mat->rows = rows;
     mat->cols = cols;
-    mat->data = PUSH_ARRAY(arena, f32, (64)rows * cols);
+    mat->data = PUSH_ARRAY(arena, f32, (u64)rows * cols);
+
+    return mat;
+}
+
+matrix* mat_load(mem_arena* arena, u32 rows, u32 cols, const char* filename) {
+    matrix* mat = mat_create(arena, rows, cols);
+    if (mat == NULL) {
+        return NULL;
+    }
+
+    FILE* f = fopen(filename, "rb");
+
+    if (f == NULL) {
+        return NULL;
+    }
+
+    fseek(f, 0, SEEK_END);
+    u64 size = ftell(f);
+    fseek(f, 0, SEEK_SET);
+
+    size = MIN(size, sizeof(f32) * (u64)rows * cols);
+
+    fread(mat->data, 1, size, f);
+
+    fclose(f);
 
     return mat;
 }
@@ -61,7 +104,7 @@ b32 mat_copy(matrix* dst, matrix* src) {
 }
 
 void mat_clear(matrix* mat) {
-    memset(mat->data, 0, sizeof(f32) * (u64)mat->rows * mat->cols)
+    memset(mat->data, 0, sizeof(f32) * (u64)mat->rows * mat->cols);
 }
 
 void mat_fill(matrix* mat, f32 x) {
@@ -185,14 +228,14 @@ b32 mat_mul(
     b8 zero_out, b8 transpose_a, b8 transpose_b
 ) {
     // just for dimension check (local variables)
-    u32 a->rows = transpose_a ? a->cols : a->rows;
-    u32 a->cols = transpose_a ? a->rows : a->cols;
-    u32 a->rows = transpose_b ? b->cols : b->rows;
-    u32 a->cols = transpose_b ? b->rows : b->cols;
+    u32 a_rows = transpose_a ? a->cols : a->rows;
+    u32 a_cols = transpose_a ? a->rows : a->cols;
+    u32 b_rows = transpose_b ? b->cols : b->rows;
+    u32 b_cols = transpose_b ? b->rows : b->cols;
 
-    if (a->cols != b-> rows) { return false; }
+    if (a_cols != b_rows) { return false; }
 
-    if (out->rows != a->rows || out->cols != b->cols) { return false; }
+    if (out->rows != a_rows || out->cols != b_cols) { return false; }
 
     if (zero_out) {
         mat_clear(out);
@@ -224,7 +267,7 @@ b32 mat_relu(matrix* out, const matrix* in) {
         out->data[i] = MAX(0, in->data[i]);
     }
     
-    return true
+    return true;
 }
 
 b32 mat_softmax(matrix* out, const matrix* in) {
