@@ -664,7 +664,33 @@ model_program model_prog_create(
 }
 
 
-void model_prog_compute(model_program* prog);
+void model_prog_compute(model_program* prog) {
+    for (u32 i=0; i<prog->size; i++) {
+        model_var* cur = prog->size[i];
+
+        model_var* a = cur->inputs[0];
+        model_var* b = cur->inputs[1];
+
+        switch (cur->op) {
+            case MV_OP_NULL:
+            case MV_OP_CREATE: break;
+
+            case _MV_OP_UNARY_START: break;
+
+            case MV_OP_RELU: {mat_relu(cur->val, a->val);}
+            case MV_OP_SOFTMAX: {mat_softmax(cur->val, a->val);}
+
+            case _MV_OP_BINARY_START: break;
+
+            case MV_OP_ADD: {mat_add(cur->val, a->val, b->val); break;}
+            case MV_OP_SUB: {mat_sub(cur->val, a->val, b->val); break;}
+            case MV_OP_MATMUL: {mat_mul(cur->val, a->val, b->val, 1, 0, 0); break;}
+            case MV_OP_CROSS_ENTROPY: {mat_cross_entropy(cur->val, a->val, b->val); break;}
+            
+        }
+    }
+}
+
 void model_prog_compute_grads(model_program* prog);
 
 model_context* model_create(mem_arena* arena);
