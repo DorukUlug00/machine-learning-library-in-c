@@ -464,7 +464,7 @@ b32 mat_relu_add_grad(matrix* out, const matrix* in, const matrix* grad){
 
     Case 2: i!=j:
 
-        ds_i/dx_i = -s_i/s_jb
+        ds_i/dx_j = -s_i/s_j
 */
 
 b32 mat_softmax_add_grad(matrix* out, const matrix* softmax_out, const matrix* grad) {
@@ -523,6 +523,7 @@ b32 mat_cross_entropy_add_grad(matrix* p_grad, matrix* q_grad, const matrix* p, 
         }
     }
     
+    return true;
 } 
 
 model_var* mv_create(
@@ -691,7 +692,7 @@ model_program model_prog_create(
     b8* visited = PUSH_ARRAY(scratch.arena, b8, model->num_vars);
 
     u32 stack_size = 0;
-    u32 out_size;
+    u32 out_size = 0;
     model_var** stack = PUSH_ARRAY(scratch.arena, model_var*, model->num_vars);
     model_var** out = PUSH_ARRAY(scratch.arena, model_var*, model->num_vars);
 
@@ -810,7 +811,7 @@ void model_prog_compute_grads(model_program* prog) {
     mat_fill(prog->vars[prog->size-1]->grad, 1.0f);
 
     
-    for (u64 i=prog->size - 1; i >= 0; i--) {
+    for (u32 i=prog->size-1; i >= 0; i--) {
         model_var* cur = prog->vars[i];
 
         model_var* a = cur->inputs[0];
@@ -871,7 +872,7 @@ void model_prog_compute_grads(model_program* prog) {
                     mat_mul(a->grad, cur->grad, b->val, 0, 0, 1);
                 }
                 if ((b->flags & MV_FLAG_REQUIRES_GRAD)) {
-                    mat_mul(b->grad, a->grad, cur->val, 0, 1, 0);
+                    mat_mul(b->grad, a->val, cur->grad, 0, 1, 0);
                 } break;
             }
             case MV_OP_CROSS_ENTROPY: {
