@@ -452,8 +452,41 @@ b32 mat_relu_add_grad(matrix* out, const matrix* in, const matrix* grad){
     return true;
 }
 
-b32 mat_softmax_add_grad(matrix* out, const matrix* softmax_out, const matrix* grad) {
+/*
+    softmax_i = e^a_i / sum(e^a_j)
 
+    Differentiate Softmax
+
+    Case 1: i=j:
+
+        ds_i/dx_i = s_i*(1-s_i)
+
+
+    Case 2: i!=j:
+
+        ds_i/dx_i = -s_i/s_jb
+*/
+
+b32 mat_softmax_add_grad(matrix* out, const matrix* softmax_out, const matrix* grad) {
+    if (softmax_out->rows != 1 && softmax->cols != 1) {
+        return false;
+    }
+    mem_arena_temp scratch = arena_scratch_get(NULL, 0);
+
+    u32 size = MAX(softmax_out->rows, softmax_out->cols);
+    matrix* jacobian  = mat_create(scratch.arena, size, size);
+
+    for (u32 i=0; i<size; i++) {
+        for (u32 j=0; j<size; j++) {
+            jacobian->data[j + i*size] = softmax_out->data[i] * ((i==j) - softmax_out->data[j]);
+        }
+    }
+
+    mat_mul(out, jacobian, grad, 0, 0, 0);
+
+    arena_scratch_release(scratch);
+
+    return true;
 }
 
 /*
@@ -803,8 +836,8 @@ void model_prog_compute_grads(model_program* prog) {
 
             case _MV_OP_UNARY_START: break;
 
-            case MV_OP_RELU: {mat_relu(cur->val, a->val); break;}
-            case MV_OP_SOFTMAX: {mat_softmax(cur->val, a->val); break;}
+            case MV_OP_RELU: {mat_relu_add_grad(a->grad, a->val, cur->grad); break;}
+            case MV_OP_SOFTMAX: {mat_softmax_add_grad(a->grad, cur->val, cur->grad); break;}
 
             case _MV_OP_BINARY_START: break;
 
@@ -841,7 +874,15 @@ void model_prog_compute_grads(model_program* prog) {
                     mat_mul(b->grad, a->grad, cur->val, 0, 1, 0);
                 } break;
             }
-            case MV_OP_CROSS_ENTROPY: {mat_cross_entropy(cur->val, a->val, b->val); break;}
+            case MV_OP_CROSS_ENTROPY: {
+                model_var* p = a;
+                model_var* q = b;
+
+                mat_cross_entropy_add_grad(
+                    p->grad, q->grad, p->val, q->val, cur->grad
+                );
+                break;
+            }
         }
     }
 
