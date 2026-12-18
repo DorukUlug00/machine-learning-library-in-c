@@ -491,7 +491,59 @@ model_var* _mv_binary_impl(
     return out;
 }
 
-model_var* mv_add(mem_arena* arena, model_context* model, model_var* a, model_var* b, u32 flags);
-model_var* mv_sub(mem_arena* arena, model_context* model, model_var* a, model_var* b, u32 flags);
-model_var* mv_matmul(mem_arena* arena, model_context* model, model_var* a, model_var* b, u32 flags);
-model_var* mv_cross_entropy(mem_arena* arena, model_context* model, model_var* p, model_var* q, u32 flags);
+model_var* mv_add(
+    mem_arena* arena, model_context* model, 
+    model_var* a, model_var* b, u32 flags
+) {
+    if (a->val->rows != b->val->rows || a->val->cols != b->val->cols) {
+        return NULL;
+    }
+    return _mv_binary_impl(
+        arena, model, a, b, 
+        a->val->rows, a->val->cols, 
+        flags, MV_OP_ADD
+    );
+}
+
+model_var* mv_sub(
+    mem_arena* arena, model_context* model, 
+    model_var* a, model_var* b, u32 flags 
+) {
+    if (a->val->rows != b->val->rows || a->val->cols != b->val->cols) {
+        return NULL;
+    }
+    return _mv_binary_impl(
+        arena, model, a, b, 
+        a->val->rows, a->val->cols, 
+        flags, MV_OP_SUB
+    );
+}
+
+model_var* mv_matmul(
+    mem_arena* arena, model_context* model, 
+    model_var* a, model_var* b, u32 flags
+) {
+    if (a->val->cols != b->val->rows) {
+        return NULL;
+    }
+
+    return _mv_binary_impl(
+        arena, model, a, b, 
+        a->val->rows, b->val->cols, 
+        flags, MV_OP_MATMUL
+    );
+}
+
+model_var* mv_cross_entropy(
+    mem_arena* arena, model_context* model, 
+    model_var* p, model_var* q, u32 flags
+) {
+    if (p->val->rows != q->val->rows || p->val->cols != q->val->cols) {
+        return NULL;
+    }
+    return _mv_binary_impl(
+        arena, model, p, q, 
+        p->>val->rows, p->val->cols, 
+        flags, MV_OP_CROSS_ENTROPY
+    );
+}
