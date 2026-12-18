@@ -575,3 +575,99 @@ model_var* mv_cross_entropy(
         flags, MV_OP_CROSS_ENTROPY
     );
 }
+
+/* a_n = ReLU(w_n * a_n-1 + b_n)
+   z_a = w_n * a_n-1
+   z_b = z_a + b_n
+
+
+   w_n     a_n-1
+      \   / 
+       z_a   b_n
+         \   /
+          z_b
+           |
+          a_n
+
+We should be following a topologically sorted order
+We will use Depth First Search Algorithm (Kahn's Algo can also be used)
+*/
+
+
+// Iterative Depth First Search Algorithm
+model_program model_prog_create(
+    mem_arena* arena, model_context* model, model_var* out_var
+) {
+    mem_arena_temp = scratch = arena_scratch_get(&arena, 1);
+    
+    b8* visited = PUSH_ARRAY(scratch.arena, b8, model->num_vars);
+
+    u32 stack_size = 0;
+    u32 out_size;
+    model_var** stack = PUSH_ARRAY(scratch.arena, model_var*, model->num_vars);
+    model_var** out = PUSH_ARRAY(scratch.arena, model_var*, model->num_vars);
+
+    stack[stack_size++] = out_var;
+
+    while (stack_size > 0) {
+        model_var* cur = stack[--stack_size];
+
+        if (cur->index >= model->num_vars) {continue;}
+
+        if (visited[cur->index]) {
+            if (out_size < model->num_vars) {
+                out[out_size++] = cur;
+            }
+            continue;
+        } 
+
+        visited[cur->index] = true;
+        if (stack_size < model->num_vars) {
+            stack[stack_size++] = cur;
+        }
+        
+
+        u32 num_inputs = MV_NUM_INPUTS(cur->op);
+        for (u32 i=0; i < num_inputs; i++) {
+            model_var* input = cur->inputs[i];
+
+            if (input->index >= model->num_vars || visited[input->index]) {
+                continue;
+            }
+
+            // not efficient however fixes the problem where there are multiple instances of the input
+            for (u32 j=0; j < stack_size; j++) {
+                if (stack[j] == input) {
+                    for (u32 k=j; k<size_size-1; k++) {
+                        stack[k] = stack[k+1];
+                    }
+                    stack_size--;
+                }
+            }
+
+            if (stack_size < model->num_vars) {
+                stack[stack_size++] = input;
+            }
+        }
+    }
+
+    model_program prog = {
+        .size = out_size,
+        .vars = PUSH_ARRAY_NZ(arena, sizeof(model_var*), out_size)
+    };
+
+    memcpy(prog.vars, out, sizeof(model_var*) * out_size);
+
+    arena_scratch_release(scratch);
+
+    return prog;
+}
+
+
+void model_prog_compute(model_program* prog);
+void model_prog_compute_grads(model_program* prog);
+
+model_context* model_create(mem_arena* arena);
+void model_compile(mem_arena*, model_context* model);
+void model_feedforward(model_context* model);
+void model_train(model_context* model, const model_training_desc* training_desc);
