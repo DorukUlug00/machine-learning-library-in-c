@@ -889,7 +889,24 @@ void model_prog_compute_grads(model_program* prog) {
 
 }
 
-model_context* model_create(mem_arena* arena);
-void model_compile(mem_arena*, model_context* model);
-void model_feedforward(model_context* model);
+model_context* model_create(mem_arena* arena) {
+    model_context* model = PUSH_STRUCT(arena, model_context);
+
+    return model;
+}
+
+void model_compile(mem_arena*, model_context* model) {
+    if (model->output != NULL) {
+        model->forward_prog = model_prog_create(arena, model, model->output);
+    }
+
+    if (model->cost != NULL) {
+        model->cost_prog = model_prog_create(arena, model, model->cost)
+    }
+}
+
+void model_feedforward(model_context* model) {
+    model_prog_compute(model->forward_prog);
+}
+
 void model_train(model_context* model, const model_training_desc* training_desc);
