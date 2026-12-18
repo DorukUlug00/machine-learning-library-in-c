@@ -175,9 +175,31 @@ int main(void) {
 
     printf("pre-training output:");
     for (u32 i=0; i<10; i++) {
-        printf("%f", model->output->val->data[i]);
+        printf("%.2f,", model->output->val->data[i]);
     }
-    printf("/n");
+    printf("\n\n");
+
+    model_training_desc training_desc = {
+        .train_images = train_images,
+        .train_labels = train_labels,
+        .test_images = test_images,
+        .test_labels = test_labels,
+
+        .epochs = 3,
+        .batch_size = 50,
+        .learning_rate = 0.01f
+    };
+
+    model_train(model, &training_desc);
+
+    memcpy(model->input->val->data, train_images->data, sizeof(f32) * 784);
+    model_feedforward(model);
+
+    printf("post-training output:");
+    for (u32 i=0; i<10; i++) {
+        printf("%.2f,", model->output->val->data[i]);
+    }
+    printf("\n\n");
 
     arena_destroy(perm_arena);
 
@@ -226,7 +248,7 @@ void create_mnist_model(mem_arena* arena, model_context* model) {
     model_var* a0 = mv_relu(arena, model, z0_b, 0);
 
     model_var* z1_a = mv_matmul(arena, model, W1, a0, 0);
-    model_var* z1_b = mv_add(arena, model, z1_a, b0, 0);
+    model_var* z1_b = mv_add(arena, model, z1_a, b1, 0);
     model_var* z1_c = mv_relu(arena, model, z1_b, 0);
     model_var* a1 = mv_add(arena, model, z1_c, a0, 0);
 
@@ -892,7 +914,7 @@ void model_prog_compute_grads(model_program* prog) {
     mat_fill(prog->vars[prog->size-1]->grad, 1.0f);
 
     
-    for (u32 i=prog->size-1; i >= 0; i--) {
+    for (u32 i=prog->size; i-- > 0;) {
         model_var* cur = prog->vars[i];
 
         model_var* a = cur->inputs[0];
@@ -1010,10 +1032,10 @@ void model_train(model_context* model, const model_training_desc* training_desc)
         training_order[i] = i;
     }
 
-    for (u32 epoch=0; epoch<training_desc->epoch; epoch++) {
+    for (u32 epoch=0; epoch<training_desc->epochs; epoch++) {
         for (u32 i=0; i<num_examples; i++) {
-            u32 a = prng_randf() % num_examples;
-            u32 b = prng_randf() % num_examples;
+            u32 a = prng_rand() % num_examples;
+            u32 b = prng_rand() % num_examples;
             
             u32 tmp = training_order[b];
             training_order[b] = training_order[a];
@@ -1022,7 +1044,7 @@ void model_train(model_context* model, const model_training_desc* training_desc)
 
         for (u32 batch=0; batch<num_batches; batch++) {
             for (u32 j=0; j<model->cost_prog.size; j++) {
-                model_var* cur = model->cost_prog.vars[i];
+                model_var* cur = model->cost_prog.vars[j];
 
                 if (cur->flags & MV_FLAG_PARAMETER) {
                     mat_clear(cur->grad);
@@ -1041,12 +1063,12 @@ void model_train(model_context* model, const model_training_desc* training_desc)
                 model_prog_compute(&model->cost_prog);
                 model_prog_compute_grads(&model->cost_prog);
 
-                avg_cost = mat_sum(model->cost->val);
+                avg_cost += mat_sum(model->cost->val);
             }
             avg_cost /= (f32)training_desc->batch_size;
 
             for (u32 j=0; j<model->cost_prog.size; j++) {
-                model_var* cur = model->cost_prog.vars[i];
+                model_var* cur = model->cost_prog.vars[j];
 
                 if ((cur->flags & MV_FLAG_PARAMETER) != MV_FLAG_PARAMETER) {
                     continue;
@@ -1060,14 +1082,14 @@ void model_train(model_context* model, const model_training_desc* training_desc)
             printf("Epoch %2d / %2d, Batch %4d / %4d, Average Cost: %.4f\r", epoch + 1, training_desc->epochs, batch+1, num_batches, avg_cost);
         }
 
-        prinf("\n");
+        printf("\n");
 
         u32 num_correct = 0;
         f32 avg_cost = 0;
         for (u32 i=0; i < num_tests; i++) {
-            memcpy(model->input->val->data, test_images->data + index * input_size, sizeof(f32) * input_size);
+            memcpy(model->input->val->data, test_images->data + i * input_size, sizeof(f32) * input_size);
 
-            memcpy(model->desired_output->val->data, test_labels->data + index * output_size, sizeof(f32) * output_size);
+            memcpy(model->desired_output->val->data, test_labels->data + i * output_size, sizeof(f32) * output_size);
 
             model_prog_compute(&model->cost_prog);
 
@@ -1076,7 +1098,7 @@ void model_train(model_context* model, const model_training_desc* training_desc)
         }
 
         avg_cost /= (f32)num_tests;
-        printf("Test Completed. Accuracy %.5f / %d (%.1f%%), Average Cost: %.4f\n", num_correct, num_tests, (f32)num_correct / num_tests * 100.0f, avg_cost);
+        printf("Test Completed. Accuracy %u / %u (%.1f%%), Average Cost: %.4f\n", num_correct, num_tests, (f32)num_correct / num_tests * 100.0f, avg_cost);
     }
 
     arena_scratch_release(scratch);
