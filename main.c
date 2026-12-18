@@ -18,6 +18,7 @@ void mat_fill(matrix* mat, f32 x);
 void mat_fill_rand(matrix* mat, f32 lower, f32 upper);
 void mat_scale(matrix* mat, f32 scale);
 f32 mat_sum(matrix* mat);
+u32 mat_argmax(matrix* mat);
 b32 mat_add(matrix* out, const matrix* a, const matrix* b);
 b32 mat_sub(matrix* out, const matrix* a, const matrix* b);
 b32 mat_mul(
@@ -320,6 +321,19 @@ f32 mat_sum(matrix* mat) {
     }
 
     return sum;
+}
+
+u32 mat_argmax(matrix* mat) {
+    u64 size = (u64)mat->rows * mat->cols;
+    u64 max_i = 0;
+
+    for (u64 i=1; i<size; i++){
+        if (mat->data[i] > mat->data[max_i]) {
+            max_i = i;
+        }
+    }
+
+    return max_i;
 }
 
 b32 mat_add(matrix* out, const matrix* a, const matrix* b) {
@@ -976,4 +990,94 @@ void model_feedforward(model_context* model) {
     model_prog_compute(&model->forward_prog);
 }
 
-void model_train(model_context* model, const model_training_desc* training_desc);
+// Stochastic Gradient Descent
+void model_train(model_context* model, const model_training_desc* training_desc) {
+    matrix* train_images = training_desc->train_images;
+    matrix* train_labels = training_desc->train_labels;
+    matrix* test_images = training_desc->test_images;
+    matrix* test_labels = training_desc->test_labels;
+
+    u32 num_examples = train_images->rows;
+    u32 input_size = train_images->cols;
+    u32 output_size = train_labels->cols;
+    u32 num_tests = test_images->rows;
+    u32 num_batches = num_examples / training_desc->batch_size;
+    
+    mem_arena_temp scratch = arena_scratch_get(NULL, 0);
+
+    u32* training_order = PUSH_ARRAY_NZ(scratch.arena, u32, num_examples);
+    for (u32 i=0; i<num_examples; i++) {
+        training_order[i] = i;
+    }
+
+    for (u32 epoch=0; epoch<training_desc->epoch; epoch++) {
+        for (u32 i=0; i<num_examples; i++) {
+            u32 a = prng_randf() % num_examples;
+            u32 b = prng_randf() % num_examples;
+            
+            u32 tmp = training_order[b];
+            training_order[b] = training_order[a];
+            training_order[a] = tmp;
+        }
+
+        for (u32 batch=0; batch<num_batches; batch++) {
+            for (u32 j=0; j<model->cost_prog.size; j++) {
+                model_var* cur = model->cost_prog.vars[i];
+
+                if (cur->flags & MV_FLAG_PARAMETER) {
+                    mat_clear(cur->grad);
+                }
+            }
+
+            f32 avg_cost = 0.0f;
+            for (u32 j=0; j<training_desc->batch_size; j++) {
+                u32 order_index = batch * training_desc->batch_size + j;
+                u32 index = training_order[order_index];
+
+                memcpy(model->input->val->data, train_images->data + index * input_size, sizeof(f32) * input_size);
+
+                memcpy(model->desired_output->val->data, train_labels->data + index * output_size, sizeof(f32) * output_size);
+
+                model_prog_compute(&model->cost_prog);
+                model_prog_compute_grads(&model->cost_prog);
+
+                avg_cost = mat_sum(model->cost->val);
+            }
+            avg_cost /= (f32)training_desc->batch_size;
+
+            for (u32 j=0; j<model->cost_prog.size; j++) {
+                model_var* cur = model->cost_prog.vars[i];
+
+                if ((cur->flags & MV_FLAG_PARAMETER) != MV_FLAG_PARAMETER) {
+                    continue;
+                }
+
+                mat_scale(cur->grad, training_desc->learning_rate / training_desc->batch_size);
+
+                mat_sub(cur->val, cur->val, cur->grad);
+            } 
+
+            printf("Epoch %2d / %2d, Batch %4d / %4d, Average Cost: %.4f\r", epoch + 1, training_desc->epochs, batch+1, num_batches, avg_cost);
+        }
+
+        prinf("\n");
+
+        u32 num_correct = 0;
+        f32 avg_cost = 0;
+        for (u32 i=0; i < num_tests; i++) {
+            memcpy(model->input->val->data, test_images->data + index * input_size, sizeof(f32) * input_size);
+
+            memcpy(model->desired_output->val->data, test_labels->data + index * output_size, sizeof(f32) * output_size);
+
+            model_prog_compute(&model->cost_prog);
+
+            avg_cost += mat_sum(model->cost->val);
+            num_correct += mat_argmax(model->output->val) == mat_argmax(model->desired_output->val);
+        }
+
+        avg_cost /= (f32)num_tests;
+        printf("Test Completed. Accuracy %.5f / %d (%.1f%%), Average Cost: %.4f\n", num_correct, num_tests, (f32)num_correct / num_tests * 100.0f, avg_cost);
+    }
+
+    arena_scratch_release(scratch);
+}
