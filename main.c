@@ -11,7 +11,7 @@ typedef struct {
 } matrix;
 
 matrix* mat_create(mem_arena* arena, u32 rows, u32 cols);
-matrix* mat_load(mem_arena* arena, u32 rows, u32 cols, const char* filename)
+matrix* mat_load(mem_arena* arena, u32 rows, u32 cols, const char* filename);
 b32 mat_copy(matrix* dst, matrix* src);
 void mat_clear(matrix* mat);
 void mat_fill(matrix* mat, f32 x);
@@ -38,7 +38,7 @@ int main(void) {
     matrix* train_images = mat_load(perm_arena, 60000, 784, "train_images.mat");
     matrix* test_images = mat_load(perm_arena, 10000, 784, "test_images.mat");
 
-    draw_mnist_digit(train_images->data);
+    draw_mnist_digit(train_images->data + 784);
 
     arena_destroy(perm_arena);
 
@@ -51,11 +51,10 @@ void draw_mnist_digit(f32* data) {
         for (u32 x=0; x<28; x++) {
             f32 num = data[x + y * 28];
             u32 col = 232 + (u32)(num * 23);
-            printf("x\1b[48;5;%um ", col);
+            printf("\x1b[48;5;%um ", col);
         }
-        printf("\n");
+        printf("\x1b[0m\n");
     }
-    printf("\x1b[0m");
 }
 
 matrix* mat_create(mem_arena* arena, u32 rows, u32 cols)  {
