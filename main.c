@@ -28,7 +28,7 @@ b32 mat_softmax(matrix* out, const matrix* in); // turns input into a probabilit
 b32 mat_cross_entropy(matrix* out, const matrix* p, const matrix* q); // p = expected prob. dist. , q = actual prob. dist.
 b32 mat_relu_add_grad(matrix* out, const matrix* in, const matrix* grad);
 b32 mat_softmax_add_grad(matrix* out, const matrix* softmax_out, const matrix* grad);
-b32 mat_cross_entropy_add_grad(matrix* out, const matrix* p_grad, const matrix* q_grad, const matrix* grad);
+b32 mat_cross_entropy_add_grad(matrix* p_grad, matrix* q_grad, const matrix* p, const matrix* q, const matrix* grad);
 
 // varible properties
 typedef enum {
@@ -433,9 +433,64 @@ b32 mat_cross_entropy(matrix* out, const matrix* p, const matrix* q) {
     return true;
 }
 
-b32 mat_relu_add_grad(matrix* out, const matrix* in);
-b32 mat_softmax_add_grad(matrix* out, const matrix* softmax_out);
-b32 mat_cross_entropy_add_grad(matrix* out, const matrix* p, const matrix* q); 
+b32 mat_relu_add_grad(matrix* out, const matrix* in, const matrix* grad){
+    if (out->rows != in->rows || out->cols != in->cols) {
+        return false;
+    }
+
+    if (out->rows != grad->rows || out->cols != grad->cols) {
+        return false;
+    }
+
+    u64 size = (u64)out->rows * out->cols;
+
+    // add if the value is greater than 0 otherwise ReLU has a derivative equal to zero so no need to multiply
+    for (u64 i=0; i<size; i++) {
+        out->data[i] += (in->data[i] > 0.0f ? grad->data[i] : 0.0f);
+    }
+
+    return true;
+}
+
+b32 mat_softmax_add_grad(matrix* out, const matrix* softmax_out, const matrix* grad) {
+
+}
+
+/*
+    CE(p,g) = -p * ln(q)
+    ∂CE / ∂p = -ln(q) => p_grad += (C_grad * -ln(q))
+    ∂CE / ∂q = -p/q   => q_grad += (C_grad * -p/q)
+*/
+
+b32 mat_cross_entropy_add_grad(matrix* p_grad, matrix* q_grad, const matrix* p, const matrix* q, const matrix* grad) {
+    if (p->rows != q->rows || p->cols != q->cols) {
+        return false;
+    }
+
+    u64 size = (u64)p->rows * p->cols;
+
+    if (p_grad != NULL) {
+        if (p_grad->rows != p->rows || p_grad->cols != p->cols) {
+            return false;
+        }
+
+        for (u64 i=0; i<size; i++) {
+            p_grad->data[i] += (-log(q->data[i]) * grad->data[i]);
+        }
+    }
+
+
+    if (q_grad != NULL) {
+        if (q_grad->rows != q->rows || q_grad->cols != q->cols) {
+            return false;
+        }
+
+        for (u64 i=0; i<size; i++) {
+            q_grad->data[i] += (-p->data[i] / q->data[i] * grad->data[i]);
+        }
+    }
+    
+} 
 
 model_var* mv_create(
     mem_arena* arena, model_context* model, 
