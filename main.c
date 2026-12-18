@@ -468,7 +468,7 @@ b32 mat_relu_add_grad(matrix* out, const matrix* in, const matrix* grad){
 */
 
 b32 mat_softmax_add_grad(matrix* out, const matrix* softmax_out, const matrix* grad) {
-    if (softmax_out->rows != 1 && softmax->cols != 1) {
+    if (softmax_out->rows != 1 && softmax_out->cols != 1) {
         return false;
     }
     mem_arena_temp scratch = arena_scratch_get(NULL, 0);
@@ -559,7 +559,7 @@ model_var* _mv_unary_impl(
 
     model_var* out = mv_create(arena, model, rows, cols, flags);
 
-    out->op = op
+    out->op = op;
     out->inputs[0] = input;
     
     return out;
@@ -600,7 +600,7 @@ model_var* _mv_binary_impl(
 
     model_var* out = mv_create(arena, model, rows, cols, flags);
 
-    out->op = op
+    out->op = op;
     out->inputs[0] = a;
     out->inputs[1] = b;
     
@@ -686,7 +686,7 @@ We will use Depth First Search Algorithm (Kahn's Algo can also be used)
 model_program model_prog_create(
     mem_arena* arena, model_context* model, model_var* out_var
 ) {
-    mem_arena_temp = scratch = arena_scratch_get(&arena, 1);
+    mem_arena_temp scratch = arena_scratch_get(&arena, 1);
     
     b8* visited = PUSH_ARRAY(scratch.arena, b8, model->num_vars);
 
@@ -726,7 +726,7 @@ model_program model_prog_create(
             // not efficient however fixes the problem where there are multiple instances of the input
             for (u32 j=0; j < stack_size; j++) {
                 if (stack[j] == input) {
-                    for (u32 k=j; k<size_size-1; k++) {
+                    for (u32 k=j; k<stack_size-1; k++) {
                         stack[k] = stack[k+1];
                     }
                     stack_size--;
@@ -741,7 +741,7 @@ model_program model_prog_create(
 
     model_program prog = {
         .size = out_size,
-        .vars = PUSH_ARRAY_NZ(arena, sizeof(model_var*), out_size)
+        .vars = PUSH_ARRAY_NZ(arena, model_var*, out_size)
     };
 
     memcpy(prog.vars, out, sizeof(model_var*) * out_size);
@@ -754,7 +754,7 @@ model_program model_prog_create(
 
 void model_prog_compute(model_program* prog) {
     for (u32 i=0; i<prog->size; i++) {
-        model_var* cur = prog->size[i];
+        model_var* cur = prog->vars[i];
 
         model_var* a = cur->inputs[0];
         model_var* b = cur->inputs[1];
