@@ -28,7 +28,80 @@ b32 mat_softmax(matrix* out, const matrix* in); // turns input into a probabilit
 b32 mat_cross_entropy(matrix* out, const matrix* p, const matrix* q); // p = expected prob. dist. , q = actual prob. dist.
 b32 mat_relu_add_grad(matrix* out, const matrix* in);
 b32 mat_softmax_add_grad(matrix* out, const matrix* softmax_out);
-b32 mat_cross_entropy_add_grad(matrix* out, const matrix* p, const matrix* q); 
+b32 mat_cross_entropy_add_grad(matrix* out, const matrix* p, const matrix* q);
+
+// varible properties
+typedef enum {
+    MV_FLAG_NONE = 0,
+
+    MV_FLAG_REQUIRES_GRAD  = (1 << 0),
+    MV_FLAG_PARAMETER      = (1 << 1),
+    MV_FLAG_INPUT          = (1 << 2),
+    MV_FLAG_OUTPUT         = (1 << 3),
+    MV_FLAG_DESIRED_OUTPUT = (1 << 4),
+    MV_FLAG_COST           = (1 << 5),
+} model_var_flags;
+
+// operation types
+typedef enum {
+    MV_OP_NULL,
+    MV_OP_CREATE,
+
+    _MV_OP_UNARY_START, // boundary for operations with 1 term
+
+    MV_OP_RELU,
+    MV_OP_SOFTMAX,
+
+    _MV_OP_BINARY_START, // boundary for operations with 2 terms
+
+    MV_OP_ADD,
+    MV_OP_SUB,
+    MV_OP_MATMUL,
+    MV_OP_CROSS_ENTROPY
+} model_var_op;
+
+// max inputs an operation can take
+#define MODEL_VAR_MAX_INPUTS 2;
+// returns number of inputs an operations needs
+#define MV_NUM_INPUTS(op) ((op) < _MV_OP_UNARY_START ? 0 : ((op) < _MV_OP_BINARY_START ? 1 : 2))
+
+// a computational graph node
+typedef struct model_var {
+    u32 index;
+    u32 flags;
+
+    matrix* val;
+    matrix* grad;
+
+    model_var_op op;
+    struct model_var* inputs[MODEL_VAR_MAX_INPUTS];
+} model_var;
+
+typedef struct {
+    model_var** vars;
+    u32 size;
+} model_program;
+
+typedef struct {
+    u32 num_vars;
+    
+    model_var* input;
+    model_var* output;
+    model_var* desired_output;
+    model_var* cost;
+
+    model_program forward_prog;
+    model_program cost_prog;
+} model_context;
+
+model_var* mv_create(mem_arena* arena, model_context* model, u32 rows, u32 cols, u32 flags, model_var_op op);
+model_var* mv_relu(mem_arena* arena, model_context* model, model_var* input, u32 flags);
+model_var* mv_softmax(mem_arena* arena, model_context* model, model_var* input, u32 flags);
+model_var* mv_add(mem_arena* arena, model_context* model, model_var* a, model_var* b, u32 flags);
+model_var* mv_sub(mem_arena* arena, model_context* model, model_var* a, model_var* b, u32 flags);
+model_var* mv_matmul(mem_arena* arena, model_context* model, model_var* a, model_var* b, u32 flags);
+model_var* mv_cross_entropy(mem_arena* arena, model_context* model, model_var* p, model_var* q, u32 flags);
+
 void draw_mnist_digit(f32* data);
 
 
@@ -274,7 +347,7 @@ b32 mat_mul(
         case 0b11: { _mat_mul_tt(out, a, b); } break;
     }
 
-
+    return true;
 }
 
 
@@ -337,3 +410,88 @@ b32 mat_cross_entropy(matrix* out, const matrix* p, const matrix* q) {
 b32 mat_relu_add_grad(matrix* out, const matrix* in);
 b32 mat_softmax_add_grad(matrix* out, const matrix* softmax_out);
 b32 mat_cross_entropy_add_grad(matrix* out, const matrix* p, const matrix* q); 
+
+model_var* mv_create(
+    mem_arena* arena, model_context* model, 
+    u32 rows, u32 cols, u32 flags, model_var_op op
+) {
+    model_var* out = PUSH_STRUCT(arena, model_var);
+
+    out->index = model->num_vars++;
+    out->flags = flags;
+    out->op = op;
+    out->val = mat_create(arena, rows, cols);
+
+    if (flags & MV_FLAG_REQUIRES_GRAD) {
+        out->grad = mat_create(arena, rows, cols);
+    }
+
+    if (flags & MV_FLAG_INPUT) {model->input = out;}
+    if (flags & MV_FLAG_OUTPUT) {model->output = out;}
+    if (flags & MV_FLAG_DESIRED_OUTPUT) {model->desired_output = out;}
+    if (flags & MV_FLAG_COST) {model->cost = out;}
+
+    return out;
+}
+
+model_var* _mv_unary_impl(
+    mem_arena* arena, model_context* model,
+    model_var* input, u32 rows, u32 cols, 
+    u32 flags, model_var_op op
+) {
+    if (input->flags & MV_FLAG_REQUIRES_GRAD) {
+        flags |= MV_FLAG_REQUIRES_GRAD;
+    } // if an input requires gradients, mark the resulting variable as requiring gradients too
+
+    model_var* out = mv_create(arena, model, rows, cols, flags, op);
+
+    out->inputs[0] = input;
+    
+    return out;
+}
+
+model_var* mv_relu(
+    mem_arena* arena, model_context* model, 
+    model_var* input, u32 flags
+) {
+    // input is pointer to a model variable which has many info
+    // like flags but take the value matrix with input->value
+    return _mv_unary_impl(arena, model, input, 
+        input->val->rows, input->val->cols,
+        flags, MV_OP_RELU
+    );
+}
+
+model_var* mv_softmax(
+    mem_arena* arena, model_context* model, 
+    model_var* input, u32 flags
+) {
+    return _mv_unary_impl(arena, model, input,
+        input->val->rows, input->val->cols,
+        flags, MV_OP_SOFTMAX
+    );
+}
+
+model_var* _mv_binary_impl(
+    mem_arena* arena, model_context* model,
+    model_var* a, model_var* b, 
+    u32 rows, u32 cols
+    u32 flags, model_var_op op
+) {
+    if ((a->flags & MV_FLAG_REQUIRES_GRAD) || 
+        (b->flags & MV_FLAG_REQUIRES_GRAD)) {
+        flags |= MV_FLAG_REQUIRES_GRAD;
+    } // if an input requires gradients, mark the resulting variable as requiring gradients too
+
+    model_var* out = mv_create(arena, model, rows, cols, flags, op);
+
+    out->inputs[0] = a;
+    out->inputs[1] = b;
+    
+    return out;
+}
+
+model_var* mv_add(mem_arena* arena, model_context* model, model_var* a, model_var* b, u32 flags);
+model_var* mv_sub(mem_arena* arena, model_context* model, model_var* a, model_var* b, u32 flags);
+model_var* mv_matmul(mem_arena* arena, model_context* model, model_var* a, model_var* b, u32 flags);
+model_var* mv_cross_entropy(mem_arena* arena, model_context* model, model_var* p, model_var* q, u32 flags);
