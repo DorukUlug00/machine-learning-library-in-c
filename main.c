@@ -15,6 +15,7 @@ matrix* mat_load(mem_arena* arena, u32 rows, u32 cols, const char* filename);
 b32 mat_copy(matrix* dst, matrix* src);
 void mat_clear(matrix* mat);
 void mat_fill(matrix* mat, f32 x);
+void mat_fill_rand(matrix* mat, f32 lower, f32 upper);
 void mat_scale(matrix* mat, f32 scale);
 f32 mat_sum(matrix* mat);
 b32 mat_add(matrix* out, const matrix* a, const matrix* b);
@@ -158,16 +159,17 @@ int main(void) {
         }
     }
 
+    /*
     draw_mnist_digit(train_images->data);
     for (u32 i=0; i<10; i++) {
         printf("%.0f", train_labels->data[i]);
-    }
+    }*/
 
-    model_context* model = model_create(perm_arena, model);
+    model_context* model = model_create(perm_arena);
     create_mnist_model(perm_arena, model);
     model_compile(perm_arena, model);
 
-    memcpy(model->input->data, train_images->data, sizeof(f32) * 784);
+    memcpy(model->input->val->data, train_images->data, sizeof(f32) * 784);
     model_feedforward(model);
 
     printf("pre-training output:");
@@ -207,9 +209,16 @@ void create_mnist_model(mem_arena* arena, model_context* model) {
     model_var* W1 = mv_create(arena, model, 16, 16, MV_FLAG_REQUIRES_GRAD | MV_FLAG_PARAMETER);
     model_var* W2 = mv_create(arena, model, 10, 16, MV_FLAG_REQUIRES_GRAD | MV_FLAG_PARAMETER);
 
+    f32 bound0 = sqrtf(6.0f / (784 + 16));
+    f32 bound1 = sqrtf(6.0f / (16 + 16));
+    f32 bound2 = sqrtf(6.0f / (16 + 10));
+    mat_fill_rand(W0->val, -bound0, bound0);
+    mat_fill_rand(W1->val, -bound1, bound1);
+    mat_fill_rand(W2->val, -bound2, bound2);
+
     model_var* b0 = mv_create(arena, model, 16, 1, MV_FLAG_REQUIRES_GRAD | MV_FLAG_PARAMETER);
     model_var* b1 = mv_create(arena, model, 16, 1, MV_FLAG_REQUIRES_GRAD | MV_FLAG_PARAMETER);
-    model_var* b2 = mv_create(arena, model, 16, 1, MV_FLAG_REQUIRES_GRAD | MV_FLAG_PARAMETER);
+    model_var* b2 = mv_create(arena, model, 10, 1, MV_FLAG_REQUIRES_GRAD | MV_FLAG_PARAMETER);
 
     model_var* z0_a = mv_matmul(arena, model, W0, input, 0);
     model_var* z0_b = mv_add(arena, model, z0_a, b0, 0);
@@ -226,7 +235,7 @@ void create_mnist_model(mem_arena* arena, model_context* model) {
 
     model_var* y = mv_create(arena, model, 10, 1, MV_FLAG_DESIRED_OUTPUT);
 
-    model_var* cost = mv_cross_entropy(arena, mode, y, output, MV_FLAG_COST);
+    model_var* cost = mv_cross_entropy(arena, model, y, output, MV_FLAG_COST);
 }
 
 matrix* mat_create(mem_arena* arena, u32 rows, u32 cols)  {
@@ -283,6 +292,14 @@ void mat_fill(matrix* mat, f32 x) {
 
     for (u64 i=0; i<size; i++) {
         mat->data[i] = x;
+    }
+}
+
+void mat_fill_rand(matrix* mat, f32 lower, f32 upper) {
+    u64 size = (u64)mat->rows * mat->cols;
+
+    for (u64 i=0; i<size; i++) {
+        mat->data[i] = prng_randf() * (upper - lower) + lower;
     }
 }
 
@@ -945,18 +962,18 @@ model_context* model_create(mem_arena* arena) {
     return model;
 }
 
-void model_compile(mem_arena*, model_context* model) {
+void model_compile(mem_arena* arena, model_context* model) {
     if (model->output != NULL) {
         model->forward_prog = model_prog_create(arena, model, model->output);
     }
 
     if (model->cost != NULL) {
-        model->cost_prog = model_prog_create(arena, model, model->cost)
+        model->cost_prog = model_prog_create(arena, model, model->cost);
     }
 }
 
 void model_feedforward(model_context* model) {
-    model_prog_compute(model->forward_prog);
+    model_prog_compute(&model->forward_prog);
 }
 
 void model_train(model_context* model, const model_training_desc* training_desc);
