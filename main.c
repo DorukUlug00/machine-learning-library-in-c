@@ -129,6 +129,7 @@ void model_feedforward(model_context* model);
 void model_train(model_context* model, const model_training_desc* training_desc);
 
 void draw_mnist_digit(f32* data);
+void create_mnist_model(mem_arena* arena, model_context* model);
 
 
 int main(void) {
@@ -162,6 +163,19 @@ int main(void) {
         printf("%.0f", train_labels->data[i]);
     }
 
+    model_context* model = model_create(perm_arena, model);
+    create_mnist_model(perm_arena, model);
+    model_compile(perm_arena, model);
+
+    memcpy(model->input->data, train_images->data, sizeof(f32) * 784);
+    model_feedforward(model);
+
+    printf("pre-training output:");
+    for (u32 i=0; i<10; i++) {
+        printf("%f", model->output->val->data[i]);
+    }
+    printf("/n");
+
     arena_destroy(perm_arena);
 
     return 0;
@@ -177,6 +191,42 @@ void draw_mnist_digit(f32* data) {
         }
         printf("\x1b[0m\n");
     }
+}
+
+
+/*
+    784 inputs ==> w, b ==> 16 node layer (ReLU) ==> w, b (also residual connection) ==> 16 node layer (ReLU) ==> 
+    w, b ==> 10 layer (final classification with softmax) ==> loss (categorical cross entropy)
+
+*/
+
+void create_mnist_model(mem_arena* arena, model_context* model) {
+    model_var* input = mv_create(arena, model, 784, 1, MV_FLAG_INPUT);
+
+    model_var* W0 = mv_create(arena, model, 16, 784, MV_FLAG_REQUIRES_GRAD | MV_FLAG_PARAMETER);
+    model_var* W1 = mv_create(arena, model, 16, 16, MV_FLAG_REQUIRES_GRAD | MV_FLAG_PARAMETER);
+    model_var* W2 = mv_create(arena, model, 10, 16, MV_FLAG_REQUIRES_GRAD | MV_FLAG_PARAMETER);
+
+    model_var* b0 = mv_create(arena, model, 16, 1, MV_FLAG_REQUIRES_GRAD | MV_FLAG_PARAMETER);
+    model_var* b1 = mv_create(arena, model, 16, 1, MV_FLAG_REQUIRES_GRAD | MV_FLAG_PARAMETER);
+    model_var* b2 = mv_create(arena, model, 16, 1, MV_FLAG_REQUIRES_GRAD | MV_FLAG_PARAMETER);
+
+    model_var* z0_a = mv_matmul(arena, model, W0, input, 0);
+    model_var* z0_b = mv_add(arena, model, z0_a, b0, 0);
+    model_var* a0 = mv_relu(arena, model, z0_b, 0);
+
+    model_var* z1_a = mv_matmul(arena, model, W1, a0, 0);
+    model_var* z1_b = mv_add(arena, model, z1_a, b0, 0);
+    model_var* z1_c = mv_relu(arena, model, z1_b, 0);
+    model_var* a1 = mv_add(arena, model, z1_c, a0, 0);
+
+    model_var* z2_a = mv_matmul(arena, model, W2, a1, 0);
+    model_var* z2_b = mv_add(arena, model, z2_a, b2, 0);
+    model_var* output = mv_softmax(arena, model, z2_b, MV_FLAG_OUTPUT);
+
+    model_var* y = mv_create(arena, model, 10, 1, MV_FLAG_DESIRED_OUTPUT);
+
+    model_var* cost = mv_cross_entropy(arena, mode, y, output, MV_FLAG_COST);
 }
 
 matrix* mat_create(mem_arena* arena, u32 rows, u32 cols)  {
